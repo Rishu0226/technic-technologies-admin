@@ -2,9 +2,28 @@
 
 import React, { useState } from "react";
 import { ImagePlus, Loader2 } from "lucide-react";
-import { uploadImage } from "../../../src/lib/upload";
+import { uploadImage, type UploadedAssetMeta } from "../../../src/lib/upload";
 
 type Folder = "blogs" | "products" | "services" | "solutions" | "media";
+
+function readClientImageDimensions(file: File): Promise<{ width?: number; height?: number }> {
+  if (!file.type.startsWith("image/") || typeof window === "undefined") {
+    return Promise.resolve({});
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      resolve({ width: img.naturalWidth || undefined, height: img.naturalHeight || undefined });
+      URL.revokeObjectURL(objectUrl);
+    };
+    img.onerror = () => {
+      resolve({});
+      URL.revokeObjectURL(objectUrl);
+    };
+    img.src = objectUrl;
+  });
+}
 
 export default function ImageUpload({
   label,
@@ -12,12 +31,14 @@ export default function ImageUpload({
   folder,
   accept = "image/jpeg,image/png,image/webp,image/gif",
   onChange,
+  onUploadMeta,
 }: {
   label: string;
   value?: string;
   folder: Folder;
   accept?: string;
   onChange: (url: string) => void;
+  onUploadMeta?: (meta: UploadedAssetMeta) => void;
 }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +59,20 @@ export default function ImageUpload({
     setUploading(true);
     setError(null);
     try {
-      const uploaded = await uploadImage(file, folder);
-      onChange(uploaded.url);
+      const [uploaded, clientDims] = await Promise.all([
+        uploadImage(file, folder),
+        readClientImageDimensions(file),
+      ]);
+      const enrichedMeta: UploadedAssetMeta = {
+        ...uploaded,
+        filename: uploaded.filename || file.name,
+        mimeType: uploaded.mimeType || file.type,
+        size: uploaded.size || file.size,
+        width: uploaded.width || clientDims.width,
+        height: uploaded.height || clientDims.height,
+      };
+      onChange(enrichedMeta.url);
+      onUploadMeta?.(enrichedMeta);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Image upload failed.");
     } finally {
@@ -54,6 +87,7 @@ export default function ImageUpload({
         {value && accept.startsWith("video/") ? (
           <video src={value} className="h-24 w-36 rounded-xl border border-technic-border bg-technic-bg" controls />
         ) : value ? (
+          // eslint-disable-next-line @next/next/no-img-element
           <img src={value} alt="" className="h-24 w-36 rounded-xl border border-technic-border object-cover bg-technic-bg" />
         ) : (
           <div className="h-24 w-36 rounded-xl border border-dashed border-technic-border bg-technic-bg" />
