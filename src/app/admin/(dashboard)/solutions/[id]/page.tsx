@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save } from "lucide-react";
 import { DeleteIconButton } from "../../../../../../components/admin/ui/ConfirmDialog";
 import { ApiClient } from "../../../../../lib/api";
+import { generateAiContent } from "../../../../../lib/ai";
 import AIGenerator from "../../../../../../components/admin/ui/AIGenerator";
 import ImageUpload from "../../../../../../components/admin/ui/ImageUpload";
 
@@ -112,8 +113,7 @@ export default function SolutionFormPage() {
   }, [isNew, params.id]);
 
   const handleGenerateSolution = async (prompt: string) => {
-    const response = await ApiClient.post("/api/admin/ai/generate-solution", { prompt });
-    const data = response.data?.data;
+    const data = await generateAiContent<Record<string, any>>("solution", prompt);
     if (!data) return;
 
     setSlugEdited(true);

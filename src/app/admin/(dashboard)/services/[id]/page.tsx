@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save } from "lucide-react";
 import { DeleteIconButton } from "../../../../../../components/admin/ui/ConfirmDialog";
 import { ApiClient } from "../../../../../lib/api";
+import { generateAiContent } from "../../../../../lib/ai";
 import ImageUpload from "../../../../../../components/admin/ui/ImageUpload";
 import AIGenerator from "../../../../../../components/admin/ui/AIGenerator";
 
@@ -143,8 +144,7 @@ export default function ServiceFormPage() {
   };
 
   const handleGenerateService = async (prompt: string) => {
-    const response = await ApiClient.post("/api/admin/ai/generate-service", { prompt });
-    const data = response.data?.data;
+    const data = await generateAiContent<Record<string, any>>("service", prompt);
     if (!data) return;
 
     setSlugEdited(true);

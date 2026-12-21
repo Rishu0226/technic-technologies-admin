@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { ImageIcon } from "lucide-react";
 import { ApiClient } from "../../../../lib/api";
+import { paginateItems } from "../../../../lib/pagination";
 import ImageUpload from "../../../../../components/admin/ui/ImageUpload";
+import Pagination from "../../../../../components/admin/ui/Pagination";
 
 type MediaItem = {
   _id: string;
@@ -14,6 +16,8 @@ type MediaItem = {
 
 export default function MediaLibraryPage() {
   const [items, setItems] = useState<MediaItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(12);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -65,24 +69,47 @@ export default function MediaLibraryPage() {
       {items.length === 0 ? (
         <p className="text-technic-muted">No images uploaded yet.</p>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {items.map((item) => (
-            <button
-              key={item._id}
-              type="button"
-              onClick={() => copyPath(item.url)}
-              className="overflow-hidden rounded-2xl border border-technic-border bg-white text-left shadow-tn-sm hover:border-technic-cyan"
-            >
-              <img src={item.url} alt={item.filename} className="h-36 w-full object-cover" />
-              <div className="p-3">
-                <p className="truncate text-sm font-medium text-technic-text">{item.filename}</p>
-                <p className="mt-1 text-xs text-technic-cyan-deep">
-                  {copied === item.url ? "Path copied" : "Copy image path"}
-                </p>
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {paginateItems(items, page, limit).items.map((item) => (
+              <button
+                key={item._id}
+                type="button"
+                onClick={() => copyPath(item.url)}
+                className="overflow-hidden rounded-2xl border border-technic-border bg-white text-left shadow-tn-sm hover:border-technic-cyan"
+              >
+                <img src={item.url} alt={item.filename} className="h-36 w-full object-cover" />
+                <div className="p-3">
+                  <p className="truncate text-sm font-medium text-technic-text">{item.filename}</p>
+                  <p className="mt-1 text-xs text-technic-cyan-deep">
+                    {copied === item.url ? "Path copied" : "Copy image path"}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const { pagination } = paginateItems(items, page, limit);
+            return pagination.totalPages > 1 ? (
+              <div className="mt-6 overflow-hidden rounded-2xl border border-technic-border bg-white shadow-tn-sm">
+                <Pagination
+                  page={pagination.page}
+                  totalPages={pagination.totalPages}
+                  total={pagination.total}
+                  limit={limit}
+                  limitOptions={[12, 24, 48]}
+                  onPageChange={setPage}
+                  onLimitChange={(nextLimit) => {
+                    setLimit(nextLimit);
+                    setPage(1);
+                  }}
+                  className="border-t-0"
+                />
               </div>
-            </button>
-          ))}
-        </div>
+            ) : null;
+          })()}
+        </>
       )}
     </div>
   );

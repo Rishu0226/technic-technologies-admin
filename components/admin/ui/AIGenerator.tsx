@@ -1,12 +1,20 @@
-import React, { useState } from "react";
-import { Sparkles, Loader2 } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Sparkles, Loader2, RotateCcw, AlertCircle } from "lucide-react";
 import { toast } from "react-hot-toast";
+import {
+  AiGenerateOptions,
+  AiModuleType,
+  AiParsedError,
+  parseAiError,
+  retryAiJob,
+} from "../../../src/lib/ai";
 
 interface AIGeneratorProps {
-  onGenerate: (prompt: string) => Promise<void>;
+  onGenerate: (prompt: string, options?: AiGenerateOptions) => Promise<void>;
+  onJobRecovered?: (data: Record<string, unknown>) => void;
   disabled?: boolean;
   replaceExisting?: boolean;
-  type: "blog" | "career" | "service" | "solution" | "product";
+  type: AiModuleType;
 }
 
 function askToReplace() {
@@ -28,29 +36,57 @@ function askToReplace() {
   });
 }
 
-export default function AIGenerator({ onGenerate, disabled, replaceExisting = false, type }: AIGeneratorProps) {
+export default function AIGenerator({
+  onGenerate,
+  onJobRecovered,
+  disabled,
+  replaceExisting = false,
+  type,
+}: AIGeneratorProps) {
   const [prompt, setPrompt] = useState("");
+  const [longForm, setLongForm] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [lastError, setLastError] = useState<AiParsedError | null>(null);
+  const inFlightRef = useRef(false);
 
-  const handleGenerate = async () => {
-    if (!prompt.trim()) {
+  const runGeneration = async (useExistingJobRetry: boolean) => {
+    const trimmed = prompt.trim();
+    if (!trimmed) {
       toast.error("Please enter a prompt first.");
       return;
     }
 
-    if (replaceExisting) {
+    if (inFlightRef.current || isGenerating || disabled) {
+      return;
+    }
+
+    if (replaceExisting && !useExistingJobRetry) {
       const confirmed = await askToReplace();
       if (!confirmed) return;
     }
 
+    inFlightRef.current = true;
     setIsGenerating(true);
+    setLastError(null);
+
     try {
-      await onGenerate(prompt);
+      if (useExistingJobRetry && lastError?.jobId && onJobRecovered) {
+        const data = await retryAiJob(lastError.jobId);
+        onJobRecovered(data);
+      } else {
+        const options: AiGenerateOptions | undefined =
+          type === "blog" && longForm
+            ? { longForm: true, wordCount: 1500, async: true }
+            : undefined;
+        await onGenerate(trimmed, options);
+      }
       toast.success("Form updated from your prompt.");
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err.response?.data?.error || "Failed to generate content");
+    } catch (err: unknown) {
+      const parsed = parseAiError(err, lastError?.jobId);
+      setLastError(parsed);
+      toast.error(parsed.message);
     } finally {
+      inFlightRef.current = false;
       setIsGenerating(false);
     }
   };
@@ -92,13 +128,13 @@ export default function AIGenerator({ onGenerate, disabled, replaceExisting = fa
           onKeyDown={(e) => {
             if (e.key === "Enter" && !disabled && !isGenerating) {
               e.preventDefault();
-              handleGenerate();
+              void runGeneration(false);
             }
           }}
         />
         <button
           type="button"
-          onClick={handleGenerate}
+          onClick={() => void runGeneration(false)}
           disabled={disabled || isGenerating || !prompt.trim()}
           className="bg-brand-gradient disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-3 rounded-lg flex items-center justify-center font-medium transition-opacity hover:opacity-95 whitespace-nowrap shadow-tn-sm"
         >
@@ -115,6 +151,59 @@ export default function AIGenerator({ onGenerate, disabled, replaceExisting = fa
           )}
         </button>
       </div>
+
+      {type === "blog" && (
+        <label className="mt-3 inline-flex items-center gap-2 text-sm text-technic-secondary cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={longForm}
+            onChange={(e) => setLongForm(e.target.checked)}
+            disabled={disabled || isGenerating}
+            className="rounded border-technic-border"
+          />
+          Long-form article (1000–2000 words, runs in background)
+        </label>
+      )}
+
+      {isGenerating && (
+        <p className="mt-3 text-xs text-technic-muted" role="status" aria-live="polite">
+          {longForm
+            ? "Generating long-form article in the background. You can keep editing or wait for completion..."
+            : "Generating structured content. Please wait..."}
+        </p>
+      )}
+
+      {lastError && !isGenerating && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-technic-error/20 bg-technic-error-soft p-4 text-sm text-technic-error"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div>
+              <p className="font-medium">{lastError.message}</p>
+              {(lastError.code || lastError.requestId) && (
+                <p className="mt-0.5 text-xs opacity-80">
+                  {lastError.code ? `Code: ${lastError.code}` : ""}
+                  {lastError.code && lastError.requestId ? " • " : ""}
+                  {lastError.requestId ? `Ref: ${lastError.requestId}` : ""}
+                </p>
+              )}
+            </div>
+          </div>
+          {lastError.retryable && (
+            <button
+              type="button"
+              onClick={() => void runGeneration(Boolean(lastError.jobId && onJobRecovered))}
+              disabled={disabled || isGenerating || !prompt.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-technic-error/30 bg-white px-3 py-1.5 text-xs font-semibold text-technic-error hover:bg-technic-bg disabled:opacity-50 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Retry Generation
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

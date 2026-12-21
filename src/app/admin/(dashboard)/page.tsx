@@ -9,6 +9,7 @@ import {
   Settings,
 } from "lucide-react";
 import { ApiClient } from "../../../lib/api";
+import { PaginatedResponse } from "../../../lib/pagination";
 import Link from "next/link";
 
 export default function AdminDashboard() {
@@ -29,15 +30,20 @@ export default function AdminDashboard() {
     try {
       const [careersRes, blogsRes, servicesRes, productsRes, contactsRes] = await Promise.all([
         ApiClient.get<any[]>("/api/admin/careers").catch(() => ({ data: [] })),
-        ApiClient.get<any[]>("/api/admin/blogs").catch(() => ({ data: [] })),
+        ApiClient.get<PaginatedResponse<any> | any[]>("/api/admin/blogs?page=1&limit=1").catch(() => ({ data: [] })),
         ApiClient.get<any[]>("/api/admin/services").catch(() => ({ data: [] })),
         ApiClient.get<any[]>("/api/admin/products").catch(() => ({ data: [] })),
         ApiClient.get<any[]>("/api/admin/contacts").catch(() => ({ data: [] })),
       ]);
 
+      const blogsPayload = (blogsRes as any).data;
+      const blogsCount = Array.isArray(blogsPayload)
+        ? blogsPayload.length
+        : blogsPayload?.pagination?.total ?? blogsPayload?.data?.length ?? 0;
+
       setStats({
         careers: (careersRes as any).data?.length || 0,
-        blogs: (blogsRes as any).data?.length || 0,
+        blogs: blogsCount,
         services: (servicesRes as any).data?.length || 0,
         products: (productsRes as any).data?.length || 0,
         contacts: (contactsRes as any).data?.length || 0,

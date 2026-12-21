@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { ApiClient } from "../../../../../lib/api";
+import { generateAiContent } from "../../../../../lib/ai";
 import { Plus, Trash2, Save, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import AIGenerator from "../../../../../../components/admin/ui/AIGenerator";
@@ -143,9 +144,7 @@ export default function CareerFormPage() {
   };
 
   const handleGenerateCareer = async (prompt: string) => {
-    const response = await ApiClient.post('/api/admin/ai/generate-career', { prompt });
-    const data = response.data?.data;
-    
+    const data = await generateAiContent<Record<string, any>>("career", prompt);
     if (data) {
       setFormData(prev => ({
         ...prev,

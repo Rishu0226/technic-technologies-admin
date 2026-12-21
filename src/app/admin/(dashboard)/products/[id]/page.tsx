@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { ApiClient } from "../../../../../lib/api";
+import { generateAiContent } from "../../../../../lib/ai";
 import { Save, ArrowLeft, Plus } from "lucide-react";
 import { DeleteIconButton } from "../../../../../../components/admin/ui/ConfirmDialog";
 import Link from "next/link";
@@ -169,8 +170,7 @@ export default function ProductFormPage() {
   };
 
   const handleGenerateProduct = async (prompt: string) => {
-    const response = await ApiClient.post("/api/admin/ai/generate-product", { prompt });
-    const data = response.data?.data;
+    const data = await generateAiContent<Record<string, any>>("product", prompt);
     if (!data) return;
     const type: ProductType = data.type === "app" || data.type === "both" ? data.type : "website";
     setSlugEdited(true);

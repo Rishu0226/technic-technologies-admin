@@ -1,13 +1,21 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { ApiClient } from "../../../../../lib/api";
+import { AiGenerateOptions, generateAiContent } from "../../../../../lib/ai";
 import { Save, ArrowLeft, Image as ImageIcon } from "lucide-react";
 import { DeleteIconButton } from "../../../../../../components/admin/ui/ConfirmDialog";
 import Link from "next/link";
 import AIGenerator from "../../../../../../components/admin/ui/AIGenerator";
 import ImageUpload from "../../../../../../components/admin/ui/ImageUpload";
+
+function toDateInputValue(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 10);
+}
 
 export default function BlogFormPage() {
   const router = useRouter();
@@ -16,6 +24,7 @@ export default function BlogFormPage() {
 
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
@@ -26,6 +35,7 @@ export default function BlogFormPage() {
     author: "",
     category: "",
     status: "Draft",
+    publishedAt: "",
     featuredImage: "",
     video: "",
   });
@@ -35,80 +45,99 @@ export default function BlogFormPage() {
   const [seo, setSeo] = useState({ title: "", description: "" });
 
   useEffect(() => {
-    if (!isNew) {
-      fetchBlog();
-    }
-  }, [isNew]);
-
-  const fetchBlog = async () => {
-    try {
-      const response = await ApiClient.get(`/api/admin/blogs/${params.id}`);
-      const blog = response.data;
-      if (blog) {
-        setFormData({
-          title: blog.title || "",
-          slug: blog.slug || "",
-          excerpt: blog.excerpt || "",
-          content: blog.content || "",
-          author: blog.author || "",
-          category: blog.category || "",
-          status: blog.status || "Draft",
-          featuredImage: blog.featuredImage || "",
-          video: blog.video || "",
-        });
-        setTags(blog.tags?.join(", ") || "");
-        setGallery(blog.gallery || []);
-        setSeo({
-          title: blog.seo?.title || "",
-          description: blog.seo?.description || ""
-        });
+    if (isNew) return;
+    let active = true;
+    const loadBlog = async () => {
+      try {
+        const response = await ApiClient.get(`/api/admin/blogs/${params.id}`);
+        const blog = response.data;
+        if (blog && active) {
+          setFormData({
+            title: blog.title || "",
+            slug: blog.slug || "",
+            excerpt: blog.excerpt || "",
+            content: blog.content || "",
+            author: blog.author || "",
+            category: blog.category || "",
+            status: blog.status || "Draft",
+            publishedAt: toDateInputValue(blog.publishedAt),
+            featuredImage: blog.featuredImage || "",
+            video: blog.video || "",
+          });
+          setTags(blog.tags?.join(", ") || "");
+          setGallery(blog.gallery || []);
+          setSeo({
+            title: blog.seo?.title || "",
+            description: blog.seo?.description || "",
+          });
+        }
+      } catch (err) {
+        console.error(err);
+        if (active) setError("Failed to load blog data");
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch (err) {
-      console.error(err);
-      setError("Failed to load blog data");
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+    void loadBlog();
+    return () => {
+      active = false;
+    };
+  }, [isNew, params.id]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setFormData((prev) => {
+      if (name === "status" && value === "Published" && !prev.publishedAt) {
+        return { ...prev, status: value, publishedAt: new Date().toISOString().slice(0, 10) };
+      }
+      return { ...prev, [name]: value };
+    });
   };
 
-  const removeArrayItem = (setter: any, index: number, array: string[]) => {
+  const removeArrayItem = (setter: React.Dispatch<React.SetStateAction<string[]>>, index: number, array: string[]) => {
     const newArray = array.filter((_, i) => i !== index);
     setter(newArray);
   };
 
-  const handleGenerateBlog = async (prompt: string) => {
-    const response = await ApiClient.post('/api/admin/ai/generate-blog', { prompt });
-    const data = response.data?.data;
-    
-    if (data) {
-      setFormData(prev => ({
-        ...prev,
-        title: data.title ?? prev.title,
-        slug: data.slug ?? prev.slug,
-        excerpt: data.shortDescription || data.excerpt || prev.excerpt,
-        content: data.longDescription || data.content || prev.content,
-        author: data.author ?? prev.author,
-        category: data.category ?? prev.category,
-        featuredImage: data.featuredImage ?? prev.featuredImage,
-        video: data.video ?? prev.video,
-      }));
-      if (Array.isArray(data.tags)) {
-        setTags(data.tags.join(", "));
-      }
-      if (Array.isArray(data.gallery)) {
-        setGallery(data.gallery);
-      }
-      if (data.seo) {
-        setSeo({
-          title: data.seo.title || "",
-          description: data.seo.description || ""
-        });
+  const applyGeneratedBlog = (data: Record<string, unknown>) => {
+    const asText = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const seoObj = (data.seo && typeof data.seo === "object" ? data.seo : {}) as Record<string, unknown>;
+
+    setFormData((prev) => ({
+      ...prev,
+      title: asText(data.title) || prev.title,
+      slug: asText(data.slug) || prev.slug,
+      excerpt: asText(data.shortDescription) || asText(data.excerpt) || prev.excerpt,
+      content: asText(data.content) || asText(data.longDescription) || prev.content,
+      author: asText(data.author) || prev.author || "Technic Technologies Team",
+      category: asText(data.category) || prev.category,
+      // Never auto-publish AI-generated content
+      status: isNew ? "Draft" : prev.status,
+      // Preserve manually uploaded media; never invent fake URLs
+      featuredImage: prev.featuredImage || asText(data.featuredImage),
+      video: prev.video || asText(data.video),
+    }));
+
+    if (Array.isArray(data.tags)) {
+      const cleanedTags = data.tags.map((t) => String(t).trim()).filter(Boolean);
+      if (cleanedTags.length > 0) {
+        setTags(cleanedTags.join(", "));
       }
     }
+    if (Array.isArray(data.gallery) && data.gallery.length > 0) {
+      setGallery((prev) => (prev.length > 0 ? prev : (data.gallery as string[]).filter(Boolean)));
+    }
+    if (data.seo) {
+      setSeo((prev) => ({
+        title: asText(seoObj.title) || prev.title,
+        description: asText(seoObj.description) || prev.description,
+      }));
+    }
+  };
+
+  const handleGenerateBlog = async (prompt: string, options?: AiGenerateOptions) => {
+    const data = await generateAiContent("blog", prompt, options);
+    applyGeneratedBlog(data);
   };
 
   const handleSeoChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -117,6 +146,8 @@ export default function BlogFormPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current || saving) return;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
 
@@ -134,9 +165,11 @@ export default function BlogFormPage() {
         await ApiClient.put(`/api/admin/blogs/${params.id}`, payload);
       }
       router.push('/admin/blogs');
-    } catch (err: any) {
-      setError(err.response?.data?.error || "An error occurred while saving.");
+    } catch (err: unknown) {
+      const response = err as { response?: { data?: { error?: string; message?: string } } };
+      setError(response.response?.data?.error || response.response?.data?.message || "An error occurred while saving.");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -154,7 +187,13 @@ export default function BlogFormPage() {
         </h1>
       </div>
 
-      <AIGenerator onGenerate={handleGenerateBlog} disabled={saving} replaceExisting={!isNew && Boolean(formData.title)} type="blog" />
+      <AIGenerator
+        onGenerate={handleGenerateBlog}
+        onJobRecovered={applyGeneratedBlog}
+        disabled={saving}
+        replaceExisting={!isNew && Boolean(formData.title)}
+        type="blog"
+      />
 
       {error && (
         <div className="bg-technic-error-soft border border-technic-error/20 text-technic-error p-4 rounded-xl mb-6">
@@ -189,6 +228,16 @@ export default function BlogFormPage() {
                 <option value="Draft">Draft</option>
                 <option value="Published">Published</option>
               </select>
+            </div>
+            <div>
+              <label className="tn-label">Publish Date</label>
+              <input
+                type="date"
+                name="publishedAt"
+                value={formData.publishedAt}
+                onChange={handleChange}
+                className="tn-input"
+              />
             </div>
             <div className="md:col-span-2">
               <label className="tn-label">Excerpt *</label>
